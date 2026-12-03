@@ -112,24 +112,40 @@ class CompileWBAPrecipEE:
                 continue
             met_df = self._read_met(fp)
             pcp = self._extract_precip_series(met_df)
-            series_list.append(pcp)
+            if self.product_b:
+                # I keep Product B on its existing generated sequence and chunk calendar.
+                series_list.append(pcp.reset_index(drop=True))
+            else:
+                # I use each Product A met file calendar to build real
+                # dates, then keep only the configured input-compilation period before averaging.
+                met_dates = pd.to_datetime(met_df[["Year", "Month", "Day"]])
+                pcp.index = pd.DatetimeIndex(met_dates)
+                pcp = pcp.loc[self.start_date_vic:self.end_date_vic]
+                if not pcp.index.equals(self.dates):
+                    missing = self.dates.difference(pcp.index)
+                    raise ValueError(
+                        f"Met file {fp} does not cover the configured period "
+                        f"{self.start_date_vic} through {self.end_date_vic}; "
+                        f"{len(missing)} configured dates are missing."
+                    )
+                series_list.append(pcp)
 
         if not series_list:
             raise ValueError("No precipitation series found for WBA.")
 
-        # All selected grid files must cover the same daily sequence.
-        n_days = len(series_list[0])
-        for series in series_list:
-            if len(series) != n_days:
-                raise ValueError(f"Length mismatch: expected {n_days} days, got {len(series)}")
-
-        # Simple average
-        avg_mm = sum(series_list) / len(series_list)
-        avg_in = avg_mm * 0.0393701
         if self.product_b:
+            # I preserve Product B positional alignment and its existing chunk calendar.
+            n_days = len(series_list[0])
+            for series in series_list:
+                if len(series) != n_days:
+                    raise ValueError(f"Length mismatch: expected {n_days} days, got {len(series)}")
+            avg_mm = sum(series_list) / len(series_list)
+            avg_in = avg_mm * 0.0393701
             avg_in.index = pd.period_range(start="2025-01-01", periods=n_days, freq="D")
         else:
-            avg_in.index = self.dates[:n_days]
+            # I average Product A grid series only after their dates match the configured range.
+            avg_mm = pd.concat(series_list, axis=1).mean(axis=1)
+            avg_in = avg_mm * 0.0393701
         return avg_in
 
     def run(self, select_wbas=None):
