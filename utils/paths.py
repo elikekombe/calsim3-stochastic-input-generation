@@ -16,6 +16,19 @@ Quick start
     output   = get_module_generated_dir("mod_hydrology/calsimhydro") / "output"
 """
 
+# Start a timestamped repository-root log when this file is run directly.
+if __name__ == "__main__":
+    import sys as _calsim_log_sys
+    from pathlib import Path as _calsim_log_path
+    _calsim_log_root = next(
+        parent for parent in _calsim_log_path(__file__).resolve().parents
+        if (parent / ".git").exists()
+    )
+    _calsim_log_sys.path.insert(0, str(_calsim_log_root))
+    from utils.run_logging import start_run_logging as _calsim_start_run_logging
+    _calsim_start_run_logging(__file__)
+
+
 import json
 import sys
 from pathlib import Path
@@ -50,6 +63,94 @@ def _long_path(p: Path) -> Path:
 _USER_CFG = REPO_ROOT / "config.json"
 _DEFAULT_CFG = REPO_ROOT / "config_default.json"
 
+# I keep config dates inside the years our current inputs cover.
+_MIN_CONFIG_YEAR = 1915
+_MAX_CONFIG_YEAR = 2021
+
+
+def _invalid_config_value(field_path: str, value, expected: str) -> ValueError:
+    return ValueError(
+        f"Invalid config value at {field_path}: {value!r}. Expected {expected}."
+    )
+
+
+def _validate_config_date_fields(config: dict) -> None:
+    """Reject malformed or out-of-range calendar dates and years in config."""
+    from datetime import date
+    import re
+
+    def check_date(value, field_path: str) -> date:
+        if (
+            not isinstance(value, str)
+            or re.fullmatch(r"\d{4}-\d{2}-\d{2}", value) is None
+        ):
+            raise _invalid_config_value(
+                field_path,
+                value,
+                f"a real date in YYYY-MM-DD format with a year from "
+                f"{_MIN_CONFIG_YEAR} through {_MAX_CONFIG_YEAR}",
+            )
+        try:
+            parsed = date.fromisoformat(value)
+        except ValueError as exc:
+            raise _invalid_config_value(
+                field_path,
+                value,
+                f"a real date in YYYY-MM-DD format with a year from "
+                f"{_MIN_CONFIG_YEAR} through {_MAX_CONFIG_YEAR}",
+            ) from exc
+        if not _MIN_CONFIG_YEAR <= parsed.year <= _MAX_CONFIG_YEAR:
+            raise _invalid_config_value(
+                field_path,
+                value,
+                f"a date with a year from {_MIN_CONFIG_YEAR} through {_MAX_CONFIG_YEAR}",
+            )
+        return parsed
+
+    def check_year(value, field_path: str) -> None:
+        if isinstance(value, bool) or not isinstance(value, int):
+            raise _invalid_config_value(
+                field_path,
+                value,
+                f"a four-digit integer year from {_MIN_CONFIG_YEAR} through {_MAX_CONFIG_YEAR}",
+            )
+        if not _MIN_CONFIG_YEAR <= value <= _MAX_CONFIG_YEAR:
+            raise _invalid_config_value(
+                field_path,
+                value,
+                f"a four-digit integer year from {_MIN_CONFIG_YEAR} through {_MAX_CONFIG_YEAR}",
+            )
+
+    def visit(value, field_path: str) -> None:
+        if isinstance(value, dict):
+            for key, child in value.items():
+                child_path = f"{field_path}.{key}" if field_path else key
+                normalized_key = key.lower()
+                if normalized_key == "clip_period":
+                    # I allow a missing clip window where a module does not use one.
+                    if child is None:
+                        continue
+                    if not isinstance(child, list) or len(child) != 2:
+                        raise _invalid_config_value(
+                            child_path,
+                            child,
+                            "null or a two-date list in YYYY-MM-DD format",
+                        )
+                    check_date(child[0], f"{child_path}[0]")
+                    check_date(child[1], f"{child_path}[1]")
+                elif normalized_key == "date" or normalized_key.endswith("_date"):
+                    check_date(child, child_path)
+                elif normalized_key == "year" or normalized_key.endswith("_year"):
+                    check_year(child, child_path)
+                else:
+                    visit(child, child_path)
+        elif isinstance(value, list):
+            for index, child in enumerate(value):
+                visit(child, f"{field_path}[{index}]")
+
+    # I check date and year fields for both products before a script uses them.
+    visit(config, "config")
+
 
 def _load_config() -> dict:
     """Defaults from ``config_default.json``, overridden key by key by ``config.json``."""
@@ -72,6 +173,8 @@ def _load_config() -> dict:
                 else:
                     merged_periods[product] = product_values
             cfg["periods"] = merged_periods
+    # I validate the merged defaults and local overrides before any script uses them.
+    _validate_config_date_fields(cfg)
     return cfg
 
 

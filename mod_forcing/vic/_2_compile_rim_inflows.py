@@ -31,6 +31,19 @@ Usage
     python mod_forcing/vic/_2_compile_rim_inflows.py --product B
 """
 
+# Start a timestamped repository-root log when this file is run directly.
+if __name__ == "__main__":
+    import sys as _calsim_log_sys
+    from pathlib import Path as _calsim_log_path
+    _calsim_log_root = next(
+        parent for parent in _calsim_log_path(__file__).resolve().parents
+        if (parent / ".git").exists()
+    )
+    _calsim_log_sys.path.insert(0, str(_calsim_log_root))
+    from utils.run_logging import start_run_logging as _calsim_start_run_logging
+    _calsim_start_run_logging(__file__)
+
+
 import argparse
 import glob
 import os

@@ -29,6 +29,19 @@ Usage
     python _3_postprocess_product_a.py --skip-validate     # comparison only
 """
 
+# Start a timestamped repository-root log when this file is run directly.
+if __name__ == "__main__":
+    import sys as _calsim_log_sys
+    from pathlib import Path as _calsim_log_path
+    _calsim_log_root = next(
+        parent for parent in _calsim_log_path(__file__).resolve().parents
+        if (parent / ".git").exists()
+    )
+    _calsim_log_sys.path.insert(0, str(_calsim_log_root))
+    from utils.run_logging import start_run_logging as _calsim_start_run_logging
+    _calsim_start_run_logging(__file__)
+
+
 import os
 import sys
 import argparse
@@ -54,7 +67,7 @@ VALIDATE_DIR = str(_GEN_DIR / "output" / "_3_postprocess_product_a" / "_product_
 EXCEL_PATH = str(get_inventory_dir() / "_MASTER_INVENTORY_FOR_STOCHASTIC_INPUT_GENERATION_.xlsx")
 SHEET_NAME = "MASTER"
 
-# I read the Product A validation years from config instead of repeating them here.
+# read the Product A validation years from config instead of repeating them here. This will read from the config json file 
 SCENARIO_LABELS = ['Historical', 'VIC_Precip', 'QM_ET', 'Product_A']
 _PRODUCT_A_VALIDATION = get_periods("product_a")["validation"]
 START_WY = _PRODUCT_A_VALIDATION["start_water_year"]
