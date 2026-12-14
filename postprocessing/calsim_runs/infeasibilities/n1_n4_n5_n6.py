@@ -33,6 +33,19 @@ IIS co-member constraints (not independently infeasible, same across all 4):
 
 Fix: increase mdota_max from 10000 to 50000 in SJR_Cycle_Defs_Local.wresl.
 """
+
+# Start a timestamped repository-root log when this file is run directly.
+if __name__ == "__main__":
+    import sys as _calsim_log_sys
+    from pathlib import Path as _calsim_log_path
+    _calsim_log_root = next(
+        parent for parent in _calsim_log_path(__file__).resolve().parents
+        if (parent / ".git").exists()
+    )
+    _calsim_log_sys.path.insert(0, str(_calsim_log_root))
+    from utils.run_logging import start_run_logging as _calsim_start_run_logging
+    _calsim_start_run_logging(__file__)
+
 # %% Imports and paths
 import sys
 from pathlib import Path
