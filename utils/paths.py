@@ -63,9 +63,9 @@ def _long_path(p: Path) -> Path:
 _USER_CFG = REPO_ROOT / "config.json"
 _DEFAULT_CFG = REPO_ROOT / "config_default.json"
 
-# I keep config dates inside the years our current inputs cover.
+# Min Max year for error handling. Can be changed at anytime.
 _MIN_CONFIG_YEAR = 1915
-_MAX_CONFIG_YEAR = 2021
+_MAX_CONFIG_YEAR = 2040
 
 
 def _invalid_config_value(field_path: str, value, expected: str) -> ValueError:
@@ -107,6 +107,7 @@ def _validate_config_date_fields(config: dict) -> None:
             )
         return parsed
 
+# function to check years are in the correct range
     def check_year(value, field_path: str) -> None:
         if isinstance(value, bool) or not isinstance(value, int):
             raise _invalid_config_value(

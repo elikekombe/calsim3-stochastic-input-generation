@@ -1,10 +1,9 @@
-"""Create per-run timestamped logs in the repository root logs folder."""
+"""Append each script run to its named log in the repository logs folder."""
 
 from __future__ import annotations
 
 import atexit
 import logging
-import os
 import sys
 import threading
 from datetime import datetime
@@ -43,7 +42,7 @@ class _Tee:
 
 
 def start_run_logging(script_file: str | Path) -> Path:
-    """Capture this script run under the repository logs folder."""
+    """Append this script run to its named log under the repository logs folder."""
     script_path = Path(script_file).resolve()
     repo_root = next(
         parent for parent in script_path.parents if (parent / ".git").exists()
@@ -51,8 +50,7 @@ def start_run_logging(script_file: str | Path) -> Path:
     logs_dir = repo_root / "logs"
     logs_dir.mkdir(parents=True, exist_ok=True)
 
-    timestamp = datetime.now().astimezone().strftime("%Y%m%d_%H%M%S_%f")
-    log_path = logs_dir / f"{script_path.stem}_{timestamp}_{os.getpid()}.log"
+    log_path = logs_dir / f"{script_path.stem}.log"
     log_file = log_path.open("a", encoding="utf-8", buffering=1)
     original_stdout = sys.stdout
     original_stderr = sys.stderr
@@ -79,8 +77,12 @@ def start_run_logging(script_file: str | Path) -> Path:
     )
 
     def finish() -> None:
+        # Restore terminal streams before closing the log they forward to.
+        sys.stdout = original_stdout
+        sys.stderr = original_stderr
         log_file.write(f"Run ended at {datetime.now().astimezone().isoformat()}\n")
         log_file.flush()
+        root_logger.removeHandler(file_handler)
         file_handler.flush()
         file_handler.close()
         log_file.close()
