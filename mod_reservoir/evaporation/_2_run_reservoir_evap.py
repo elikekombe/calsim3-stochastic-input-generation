@@ -148,6 +148,23 @@ def process_reservoir(
         calc = EvaporationCalculator(reservoir_code)
         evap_df = calc.process_daily_to_monthly(daily_data)
 
+        # Calculate net evaporation for Product B reservoirs in Other region
+        if product_b:
+            params = get_reservoir_info(reservoir_code)
+
+            if params['region'] == 'Other':
+
+                # Calculate monthly precipitation (in/month)
+                monthly_ppt = daily_data['precip_mm'].resample('M').sum() / 25.4
+
+                # Align precipitation with evaporation
+                monthly_ppt = monthly_ppt.reindex(evap_df.index)
+
+                # Calculate net evaporation
+                evap_df['evaporation_in'] = (
+                    evap_df['evaporation_in'] - monthly_ppt
+                )
+
         # Product A only: save individual reservoir CSV
         if not product_b:
             params = get_reservoir_info(reservoir_code)
@@ -155,8 +172,45 @@ def process_reservoir(
             region_folder = region.replace(' ', '_').replace('/', '_')
             output_path = Path(output_dir) / 'individual_reservoirs' / region_folder
             output_path.mkdir(parents=True, exist_ok=True)
-            output_file = output_path / f'{reservoir_code}.csv'
-            evap_df.to_csv(output_file)
+            
+            if region == 'Other':
+            
+                # 1. Save Gross Evaporation (in/month)
+                gross_output_file = output_path / f'{reservoir_code}_gross.csv'
+                evap_df.to_csv(gross_output_file)
+
+                # 2. Calculate monthly precipitation (mm to inches)
+                monthly_ppt = daily_data['precip_mm'].resample('ME').sum() / 25.4
+
+                # Align precipitation dates with evaporation
+                monthly_ppt = monthly_ppt.reindex(evap_df.index)
+
+                # Save precipitation
+                ppt_df = pd.DataFrame({
+                    'precipitation_in': monthly_ppt
+                })
+
+                ppt_output_file = output_path / f'{reservoir_code}_Ppt.csv'
+                ppt_df.to_csv(ppt_output_file)
+
+                # 3. Calculate Net Evaporation (Gross - Ppt)
+                net_df = pd.DataFrame({
+                    'evaporation_in': (
+                        evap_df['evaporation_in'] - ppt_df['precipitation_in']
+                    )
+                })
+
+                # Save Net Evaporation using ORIGINAL filename
+                output_file = output_path / f'{reservoir_code}.csv'
+                net_df.to_csv(output_file)
+
+                # Use net evaporation in downstream processing
+                evap_df = net_df
+
+            else:
+                # Other regions: preserve original evaporation output
+                output_file = output_path / f'{reservoir_code}.csv'
+                evap_df.to_csv(output_file)
 
         return evap_df
 
@@ -372,7 +426,10 @@ def create_validation_csv(
             continue
 
         region_name = region_dir.name.replace('_', ' ')
-        csv_files = sorted(region_dir.glob('*.csv'))
+        csv_files = sorted(
+            f for f in region_dir.glob('*.csv')
+            if not f.stem.endswith(('_gross', '_Ppt'))
+            )
         print(f"\n  {region_name}: {len(csv_files)} reservoirs")
 
         for csv_file in csv_files:
@@ -874,6 +931,11 @@ def create_annual_boxplot(
         
         if region_dir.exists():
             for res_file in region_dir.glob('*.csv'):
+
+                # Skip gross evaporation and precipitation files
+                if res_file.stem.endswith(('_gross', '_Ppt')):
+                    continue
+
                 res_code = res_file.stem
                 
                 # Check if this reservoir is in our validation set
